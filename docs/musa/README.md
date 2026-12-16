@@ -6,11 +6,14 @@ plain `git clone -b musa` builds on a **Moore Threads MTT S80 (CC 2.1 / mp_21)**
 with the **MUSA 3.0.0 PC driver** (userspace 4.0.1, `libmusa.so.1.5.4`).
 Nothing else is changed: the `ggml-musa` backend itself is upstream's.
 
-The 16 hunks touch 5 files under `ggml/src/ggml-cuda/` (+112/−16 lines); see
-`git diff master -- ggml` and the table below. `docs/musa/apply-musa-sdk401-patches.py`
-is the same set as a re-appliable script (idempotent literal replacements with
-occurrence assertions) — handy when rebasing onto a newer master: run it on a
-clean tree, or use `git diff master -- ggml` as the patch.
+The 16 hunks touch 7 files under `ggml/src/ggml-cuda/` (+112/−16 lines); see
+`git diff 4f0f968 -- ggml` and the table below. `docs/musa/apply-musa-sdk401-patches.py`
+is the same set as a re-appliable script (literal replacements with per-hunk
+path candidates and occurrence assertions; it **fails loudly if run on an
+already-patched tree**, so run it on a clean checkout) — useful when rebasing
+onto a newer master or reproducing the fixups on the older production pin
+`aa16847`, where it also applies. On `4f0f968` its output is byte-identical to
+`git diff 4f0f968 -- ggml`.
 
 | Component | Version |
 |---|---|
