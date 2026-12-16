@@ -8,7 +8,22 @@
 #include <unordered_map>
 #include <vector>
 
-#if CUDART_VERSION >= 12000 || defined(GGML_USE_MUSA)
+#if defined(GGML_USE_MUSA)
+    // MUSA SDK 4.0.1 mublas 1.6.0 has no mublasGetStatusString()
+    static const char * cublas_get_error_str(const cublasStatus_t err) {
+        switch (err) {
+            case MUBLAS_STATUS_SUCCESS:          return "MUBLAS_STATUS_SUCCESS";
+            case MUBLAS_STATUS_INVALID_HANDLE:   return "MUBLAS_STATUS_INVALID_HANDLE";
+            case MUBLAS_STATUS_NOT_IMPLEMENTED:  return "MUBLAS_STATUS_NOT_IMPLEMENTED";
+            case MUBLAS_STATUS_INVALID_POINTER:  return "MUBLAS_STATUS_INVALID_POINTER";
+            case MUBLAS_STATUS_INVALID_SIZE:     return "MUBLAS_STATUS_INVALID_SIZE";
+            case MUBLAS_STATUS_MEMORY_ERROR:     return "MUBLAS_STATUS_MEMORY_ERROR";
+            case MUBLAS_STATUS_INTERNAL_ERROR:   return "MUBLAS_STATUS_INTERNAL_ERROR";
+            case MUBLAS_STATUS_INVALID_VALUE:    return "MUBLAS_STATUS_INVALID_VALUE";
+            default:                             return "unknown mublas error";
+        }
+    }
+#elif CUDART_VERSION >= 12000
     static const char * cublas_get_error_str(const cublasStatus_t err) {
         return cublasGetStatusString(err);
     }

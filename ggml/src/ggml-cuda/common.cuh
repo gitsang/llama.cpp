@@ -157,7 +157,28 @@ int ggml_cuda_get_device();
 
 #define CUDA_CHECK(err) CUDA_CHECK_GEN(err, cudaSuccess, cudaGetErrorString)
 
-#if !defined(GGML_USE_HIP)
+#if defined(GGML_USE_MUSA)
+// musaFuncSetAttribute(MaxDynamicSharedMemorySize) always fails with "invalid argument" on MTT S80
+// (driver 3.0.0 + SDK 4.0.1 userspace; smpbo == smpb == 28672 B, so there is nothing to opt in to).
+// Only ask when the request exceeds the default per-block limit, and degrade to a warning.
+#    define CUDA_SET_SHARED_MEMORY_LIMIT(kernel, nbytes)                                                       \
+        do {                                                                                                   \
+            static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = { false };                         \
+            const int   id                                                = ggml_cuda_get_device();            \
+            if (!shared_memory_limit_raised[id]) {                                                             \
+                shared_memory_limit_raised[id] = true;                                                         \
+                const size_t smpb_ = (size_t) ggml_cuda_info().devices[id].smpb;                               \
+                if ((size_t) (nbytes) > smpb_) {                                                               \
+                    musaError_t err_ = musaFuncSetAttribute(kernel, musaFuncAttributeMaxDynamicSharedMemorySize, \
+                                                            (int) (nbytes));                                   \
+                    if (err_ != musaSuccess) {                                                                 \
+                        GGML_LOG_WARN("%s: musaFuncSetAttribute(MaxDynamicSharedMemorySize=%zu) failed: %s\n", \
+                                      __func__, (size_t) (nbytes), musaGetErrorString(err_));                  \
+                    }                                                                                          \
+                }                                                                                              \
+            }                                                                                                  \
+        } while (0)
+#elif !defined(GGML_USE_HIP)
 #    define CUDA_SET_SHARED_MEMORY_LIMIT(kernel, nbytes)                                                       \
         do {                                                                                                   \
             static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = { false };                         \

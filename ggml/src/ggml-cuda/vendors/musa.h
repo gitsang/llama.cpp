@@ -7,6 +7,13 @@
 #include <musa_fp16.h>
 #include <cstdint>
 
+// MUSA SDK headers expose __dp4a only for the device pass; ggml_cuda_dp4a() also needs it while
+// compiling the host pass of a .cu translation unit (the host copy is never executed).
+#if !defined(__MUSA_ARCH__)
+__device__ int          __dp4a(int a, int b, int c);
+__device__ unsigned int __dp4a(unsigned int a, unsigned int b, unsigned int c);
+#endif
+
 #ifdef __MUSA_ARCH__
 #define __CUDA_ARCH__ 1300 // GGML_CUDA_CC_RUBIN
 #endif // __MUSA_ARCH__
@@ -20,12 +27,12 @@ typedef uint32_t ggml_cuda_thread_mask_t;
 #define CUBLAS_GEMM_DEFAULT_TENSOR_OP MUBLAS_GEMM_DEFAULT
 #define CUBLAS_OP_N MUBLAS_OP_N
 #define CUBLAS_OP_T MUBLAS_OP_T
-#define CUBLAS_DEFAULT_MATH MUBLAS_DEFAULT_MATH
+#define CUBLAS_DEFAULT_MATH MUBLAS_MATH_MODE_DEFAULT  // SDK 4.0.1 mublas enum name
 #define CUBLAS_SIDE_RIGHT MUBLAS_SIDE_RIGHT
 #define CUBLAS_FILL_MODE_UPPER MUBLAS_FILL_MODE_UPPER
 #define CUBLAS_DIAG_NON_UNIT MUBLAS_DIAG_NON_UNIT
 #define CUBLAS_STATUS_SUCCESS MUBLAS_STATUS_SUCCESS
-#define CUBLAS_TF32_TENSOR_OP_MATH MUBLAS_TENSOR_OP_MATH
+#define CUBLAS_TF32_TENSOR_OP_MATH MUBLAS_MATH_MODE_DEFAULT  // SDK 4.0.1 mublas has no MUBLAS_TENSOR_OP_MATH; S80 has no TCE
 #define CUDA_R_16F  MUSA_R_16F
 #define CUDA_R_16BF MUSA_R_16BF
 #define CUDA_R_32F  MUSA_R_32F

@@ -289,6 +289,28 @@ static bool ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
 
         CUDA_CHECK(cudaGetLastError());
 
+#if defined(GGML_USE_MUSA)
+        // mublas 1.6.0 (SDK 4.0.1) segfaults inside libmublas for the pointer-array form, so run one
+        // GEMM per batch item. This path only handles non-contiguous/broadcast batched matmuls, so the
+        // extra launches cost nothing measurable.
+        std::vector<const void *> h_src(2*ne23);
+        std::vector<void *>       h_dst(1*ne23);
+        // k_compute_batched_ptrs ran on main_stream and the streams are non-blocking, so a plain
+        // cudaMemcpy (legacy default stream) may read the pointer arrays before that kernel wrote them.
+        CUDA_CHECK(cudaMemcpyAsync(h_src.data(), ptrs_src.get(), 2*ne23*sizeof(const void *), cudaMemcpyDeviceToHost, main_stream));
+        CUDA_CHECK(cudaMemcpyAsync(h_dst.data(), ptrs_dst.get(), 1*ne23*sizeof(void *),       cudaMemcpyDeviceToHost, main_stream));
+        CUDA_CHECK(cudaStreamSynchronize(main_stream));
+        for (int64_t i23 = 0; i23 < ne23; ++i23) {
+            CUBLAS_CHECK(
+            cublasGemmEx(cublas_h, CUBLAS_OP_T, CUBLAS_OP_N,
+                    ne01, ne11, ne10,
+                    alpha, h_src[0*ne23 + i23], cu_data_type_a, s01,
+                           h_src[1*ne23 + i23], cu_data_type_b, s11,
+                    beta,   h_dst[0*ne23 + i23], cu_data_type,   ldc,
+                    cu_compute_type,
+                    CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+        }
+#else
         CUBLAS_CHECK(
         cublasGemmBatchedEx(cublas_h, CUBLAS_OP_T, CUBLAS_OP_N,
                 ne01, ne11, ne10,
@@ -298,6 +320,7 @@ static bool ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
                 ne23,
                 cu_compute_type,
                 CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+#endif
     }
 
 #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
@@ -352,6 +375,11 @@ static bool ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml
             compute_type = GGML_TYPE_F32;
         }
         if (GGML_CUDA_CC_IS_NVIDIA(cc) && src1->ne[1] > (cc >= GGML_CUDA_CC_VOLTA ? 8 : 128)) {
+            compute_type = GGML_TYPE_F32;
+        }
+        if (GGML_CUDA_CC_IS_MTHREADS(cc)) {
+            // fast_bf16_hardware_available() is false on MUSA and there is no MUSA branch above, so a
+            // BF16 compute type reaches mublasGemmEx, which rejects it with MUBLAS_STATUS_NOT_IMPLEMENTED.
             compute_type = GGML_TYPE_F32;
         }
     }

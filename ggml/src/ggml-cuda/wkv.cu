@@ -80,7 +80,7 @@ static __global__ void rwkv_wkv7_f32(const int B, const int T, const int C, cons
     float state[head_size];
     __shared__ float _r[head_size], _w[head_size], _k[head_size], _a[head_size], _b[head_size];
 
-    #pragma unroll
+    #pragma unroll 4  // full unroll of the 128-wide state load makes mcc 4.3.0/mp_21 ISel crash
     for (int i = 0; i < head_size; i++) {
         state[i] = s[batch_i * state_size + head_i * head_size * head_size + tid * head_size + i];
     }

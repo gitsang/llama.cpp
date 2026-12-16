@@ -412,7 +412,16 @@ static ggml_cuda_device_info ggml_cuda_init() {
             CU_CHECK(cuMemGetAllocationGranularity(&info.devices[id].vmm_granularity, &alloc_prop, CU_MEM_ALLOC_GRANULARITY_RECOMMENDED));
         }
 #endif // defined(GGML_USE_VMM)
+#if defined(GGML_USE_MUSA)
+        // libmusa 1.5.4 advertises VMM support and every muMem* call succeeds, but its memset/memcpy
+        // command path segfaults on VMM-mapped addresses (Musa::MemsetCommand::CpuExecute). ggml memsets
+        // pool buffers for quantized padding and for MUL_MAT_ID's skipped-slot rows, so keeping VMM
+        // turns those into a SIGSEGV. Use the cudaMalloc pool instead.
+        GGML_UNUSED(device_vmm);
+        info.devices[id].vmm = false;
+#else
         info.devices[id].vmm = !!device_vmm;
+#endif
 
         cudaDeviceProp prop;
         CUDA_CHECK(cudaGetDeviceProperties(&prop, physical_id));
@@ -430,7 +439,15 @@ static ggml_cuda_device_info ggml_cuda_init() {
         info.devices[id].type       = prop.integrated ? GGML_BACKEND_DEVICE_TYPE_IGPU : GGML_BACKEND_DEVICE_TYPE_GPU;
         info.devices[id].nsm        = prop.multiProcessorCount;
         info.devices[id].smpb       = prop.sharedMemPerBlock;
+#if defined(GGML_USE_MUSA)
+        // ggml device code assumes a 32-lane warp (WARP_SIZE / ggml_cuda_get_physical_warp_size());
+        // MTT S80 reports prop.warpSize == 128. Using 128 here desynchronises the launch geometry from
+        // the in-kernel warp reductions and silently corrupts quantised mat-vec results, and it also
+        // violates MMQ's tile-height static assertions. Keep the host view at 32 lanes.
+        info.devices[id].warp_size  = 32;
+#else
         info.devices[id].warp_size  = prop.warpSize;
+#endif
 
         int supports_coop_launch = 0;
         CUDA_CHECK(cudaDeviceGetAttribute(&supports_coop_launch, cudaDevAttrCooperativeLaunch, physical_id));
@@ -459,7 +476,7 @@ static ggml_cuda_device_info ggml_cuda_init() {
         info.devices[id].cc = GGML_CUDA_CC_OFFSET_MTHREADS + prop.major * 0x100;
         info.devices[id].cc += prop.minor * 0x10;
         GGML_LOG_INFO("  Device %d: %s, compute capability %d.%d, VMM: %s, VRAM: %zu MiB\n",
-                      id, prop.name, prop.major, prop.minor, device_vmm ? "yes" : "no",
+                      id, prop.name, prop.major, prop.minor, info.devices[id].vmm ? "yes" : "no",
                       device_vram_mib);
 #else
         info.devices[id].smpbo = prop.sharedMemPerBlockOptin;
